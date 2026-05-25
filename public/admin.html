@@ -1,0 +1,257 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Signage Admin</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        background: #f4f4f5;
+        padding: 20px;
+        color: #333;
+      }
+      .container {
+        max-width: 600px;
+        margin: 0 auto;
+        background: white;
+        padding: 20px;
+        border-radius: 8px;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+      }
+      .tv-row {
+        display: flex;
+        justify-content: space-between;
+        padding: 12px 0;
+        border-bottom: 1px solid #eee;
+      }
+      .badge {
+        background: #e0e7ff;
+        color: #3730a3;
+        padding: 2px 8px;
+        border-radius: 12px;
+        font-size: 0.8em;
+        text-transform: uppercase;
+      }
+      .form-group {
+        display: flex;
+        gap: 10px;
+        margin-top: 20px;
+        flex-wrap: wrap;
+      }
+      input,
+      select {
+        flex: 1;
+        padding: 10px;
+        border: 1px solid #ccc;
+        border-radius: 4px;
+        min-width: 100px;
+      }
+      button {
+        padding: 10px 20px;
+        background: #2563eb;
+        color: white;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        font-weight: bold;
+      }
+      button:disabled {
+        background: #93c5fd;
+        cursor: not-allowed;
+      }
+
+      /* --- Drag and drop zone --- */
+      #drop-zone {
+        margin-top: 30px;
+        border: 2px dashed #cbd5e1;
+        border-radius: 8px;
+        padding: 30px;
+        text-align: center;
+        color: #94a3b8;
+        cursor: pointer;
+        transition:
+          background 0.2s,
+          border-color 0.2s;
+      }
+      #drop-zone.drag-over {
+        background: #eff6ff;
+        border-color: #2563eb;
+        color: #2563eb;
+      }
+      #drop-zone p {
+        margin: 0 0 8px;
+        font-size: 0.95em;
+      }
+      #drop-zone small {
+        font-size: 0.8em;
+        opacity: 0.7;
+      }
+      #upload-status {
+        margin-top: 10px;
+        font-size: 0.85em;
+        min-height: 20px;
+      }
+      #upload-status.success {
+        color: #16a34a;
+      }
+      #upload-status.error {
+        color: #dc2626;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h2>📺 Signage Dashboard</h2>
+      <div id="tv-list">Loading...</div>
+
+      <hr style="margin: 30px 0; border: 0; border-top: 1px solid #eee" />
+
+      <h3>Update Content</h3>
+      <div class="form-group">
+        <select id="tv-select" required></select>
+        <select id="media-type" required>
+          <option value="video">Video</option>
+          <option value="image">Image</option>
+        </select>
+        <select id="media-src" required></select>
+        <button id="push-btn" onclick="pushUpdate()">Push</button>
+      </div>
+
+      <hr style="margin: 30px 0; border: 0; border-top: 1px solid #eee" />
+
+      <h3>Upload Media</h3>
+      <div id="drop-zone">
+        <p>📁 Drag & drop files here, or click to browse</p>
+        <small>Supports MP4, WebM, JPG, PNG, GIF, WebP — max 500 MB</small>
+        <input
+          type="file"
+          id="file-input"
+          multiple
+          accept="video/*,image/*"
+          style="display: none"
+        />
+      </div>
+      <div id="upload-status"></div>
+    </div>
+
+    <script>
+      // --- DASHBOARD ---
+
+      async function loadDashboard() {
+        const [statusRes, mediaRes] = await Promise.all([
+          fetch("/api/status"),
+          fetch("/api/media"),
+        ]);
+        const tvData = await statusRes.json();
+        const mediaFiles = await mediaRes.json();
+
+        // Populate TV list
+        const list = document.getElementById("tv-list");
+        const tvSelect = document.getElementById("tv-select");
+        list.innerHTML = "";
+        tvSelect.innerHTML = "";
+
+        for (const [tvId, state] of Object.entries(tvData)) {
+          list.innerHTML += `
+            <div class="tv-row">
+              <strong>${tvId}</strong>
+              <div>
+                <span class="badge">${state.type}</span>
+                <span>${state.src}</span>
+              </div>
+            </div>`;
+          tvSelect.innerHTML += `<option value="${tvId}">${tvId}</option>`;
+        }
+        if (!Object.keys(tvData).length) {
+          list.innerHTML =
+            "<p style='color:#94a3b8'>No TVs registered yet.</p>";
+        }
+
+        // Populate media source dropdown
+        const srcSelect = document.getElementById("media-src");
+        srcSelect.innerHTML = "";
+        for (const file of mediaFiles) {
+          srcSelect.innerHTML += `<option value="/media/${file}">${file}</option>`;
+        }
+        if (!mediaFiles.length) {
+          srcSelect.innerHTML =
+            "<option disabled>No media files found</option>";
+        }
+      }
+
+      async function pushUpdate() {
+        const tvId = document.getElementById("tv-select").value;
+        const type = document.getElementById("media-type").value;
+        const src = document.getElementById("media-src").value;
+        if (!tvId || !src) return;
+
+        const btn = document.getElementById("push-btn");
+        btn.disabled = true;
+        btn.textContent = "Pushing…";
+
+        await fetch(`/api/update/${tvId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type, src }),
+        });
+
+        btn.disabled = false;
+        btn.textContent = "Push";
+        loadDashboard();
+      }
+
+      // --- UPLOAD ---
+
+      async function uploadFiles(files) {
+        if (!files.length) return;
+
+        const status = document.getElementById("upload-status");
+        status.className = "";
+        status.textContent = `Uploading ${files.length} file(s)…`;
+
+        const formData = new FormData();
+        for (const f of files) formData.append("files", f);
+
+        try {
+          const res = await fetch("/api/media/upload", {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+
+          if (!res.ok) throw new Error(data.error || "Upload failed");
+
+          status.className = "success";
+          status.textContent = `✓ Uploaded: ${data.files.map((f) => f.name).join(", ")}`;
+          loadDashboard(); // refresh media dropdown
+        } catch (err) {
+          status.className = "error";
+          status.textContent = `✗ ${err.message}`;
+        }
+      }
+
+      // Drag and drop wiring
+      const dropZone = document.getElementById("drop-zone");
+      const fileInput = document.getElementById("file-input");
+
+      dropZone.addEventListener("click", () => fileInput.click());
+      fileInput.addEventListener("change", () =>
+        uploadFiles([...fileInput.files]),
+      );
+
+      dropZone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropZone.classList.add("drag-over");
+      });
+      dropZone.addEventListener("dragleave", () =>
+        dropZone.classList.remove("drag-over"),
+      );
+      dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropZone.classList.remove("drag-over");
+        uploadFiles([...e.dataTransfer.files]);
+      });
+
+      loadDashboard();
+    </script>
+  </body>
+</html>
