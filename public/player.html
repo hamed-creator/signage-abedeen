@@ -32,41 +32,55 @@
     <video id="videoPlayer" autoplay muted loop></video>
     <img id="imagePlayer" />
     <script>
-      const pathParts = window.location.pathname.split("/");
-      const tvId = pathParts[pathParts.length - 1];
+      var pathParts = window.location.pathname.split("/");
+      var tvId = pathParts[pathParts.length - 1];
       document.title = "Signage Player - " + tvId;
 
-      let currentSrc = "";
+      var currentSrc = "";
+
       function goFullscreen() {
-        const el = document.documentElement;
+        var el = document.documentElement;
         if (el.requestFullscreen) el.requestFullscreen();
-        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen(); // Safari
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
       }
-      async function checkStatus() {
-        try {
-          const res = await fetch("/api/status/" + tvId);
-          const data = await res.json();
 
-          if (data.src !== currentSrc && data.type !== "none") {
-            currentSrc = data.src;
-            goFullscreen();
-            const videoEl = document.getElementById("videoPlayer");
-            const imgEl = document.getElementById("imagePlayer");
+      function checkStatus() {
+        var xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = function () {
+          // 4 = Request finished and response is ready, 200 = OK
+          if (xhr.readyState === 4 && xhr.status === 200) {
+            try {
+              var data = JSON.parse(xhr.responseText);
 
-            if (data.type === "video") {
-              imgEl.classList.remove("active");
-              videoEl.src = data.src;
-              videoEl.classList.add("active");
-            } else if (data.type === "image") {
-              videoEl.classList.remove("active");
-              videoEl.pause();
-              imgEl.src = data.src;
-              imgEl.classList.add("active");
+              if (data.src !== currentSrc && data.type !== "none") {
+                currentSrc = data.src;
+                goFullscreen();
+                var videoEl = document.getElementById("videoPlayer");
+                var imgEl = document.getElementById("imagePlayer");
+
+                if (data.type === "video") {
+                  imgEl.classList.remove("active");
+                  videoEl.src = data.src;
+                  videoEl.classList.add("active");
+                } else if (data.type === "image") {
+                  videoEl.classList.remove("active");
+                  videoEl.pause();
+                  imgEl.src = data.src;
+                  imgEl.classList.add("active");
+                }
+              }
+            } catch (err) {
+              console.error("Parse error", err);
             }
           }
-        } catch (err) {
-          console.error("Lost connection");
-        }
+        };
+
+        xhr.onerror = function () {
+          console.error("Lost connection to server");
+        };
+
+        xhr.open("GET", "/api/status/" + tvId, true);
+        xhr.send();
       }
 
       setInterval(checkStatus, 5000);
